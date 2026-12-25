@@ -39,10 +39,10 @@ export function biomeAt(x, y) {
   const lakeD = Math.hypot((x - LAKE.x) / LAKE.rx, (y - LAKE.y) / LAKE.ry);
   if (lakeD < 1.0) return 'water';
   if (lakeD < 1.14) return 'shore';
-  if (y < 1500 + n * 500) return x < 1750 ? 'rock' : 'snow';
-  if (x > 3900 && y > 3600) return 'dune';
-  if (y > 4350 && x > 2100 && x < 4100) return 'marsh';
-  if (x < 2250 && y > 2150 && y < 3750) return 'pine';
+  if (y < 1250 + n * 700) return x < 1500 + noise2(x, y, 500, 13) * 600 ? 'rock' : 'snow';
+  if (x > 3650 + noise2(x, y, 520, 17) * 600 && y > 3350 + noise2(x, y, 520, 19) * 600) return 'dune';
+  if (y > 4150 + noise2(x, y, 480, 23) * 500 && x > 1950 && x < 4250) return 'marsh';
+  if (x < 1950 + noise2(x, y, 460, 29) * 650 && y > 1950 + noise2(x, y, 460, 37) * 500 && y < 3550 + noise2(x, y, 460, 41) * 500) return 'pine';
   if (dist(x, y, 950, 4350) < 780 || noise2(x, y, 900, 21) > 0.72) return 'ash';
   return 'meadow';
 }
@@ -85,7 +85,7 @@ export function generateWorld() {
     const b = biomeAt(x, y);
     if (b !== 'pine' && b !== 'meadow' && b !== 'ash' && b !== 'marsh') return null;
     if (b === 'meadow' && r() > 0.35) return null;
-    if (!clearOfRoad(x, y, 70) || !clearOfLandmarks(x, y, 150)) return null;
+    if (!clearOfRoad(x, y, 70) || !clearOfLandmarks(x, y, 430)) return null;
     return { x, y, s: 0.75 + r() * 0.9, kind: b === 'marsh' ? 'dead' : 'pine', sway: r() * 6.28 };
   });
   const rocks = scatter(rng, 420, (x, y, r) => {

@@ -94,7 +94,7 @@ export function drawHouse(ctx, x, y, house, night) {
 }
 
 export function drawChapel(ctx, x, y, time, night) {
-  ctx.save(); ctx.translate(x, y);
+  ctx.save(); ctx.translate(x, y); ctx.scale(0.8, 0.8);
   shadow(ctx, 210, 0.34);
   // Nave walls, broken roof, rose window, twin spires: the realm's great landmark.
   ctx.fillStyle = '#9aa0a8';

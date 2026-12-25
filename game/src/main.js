@@ -576,12 +576,12 @@ function render(dt) {
     ctx.font = '700 21px Georgia, serif';
     const w = ctx.measureText(state.toast).width + 48;
     ctx.fillStyle = 'rgba(12,14,18,0.88)';
-    roundRect(ctx, 640 - w / 2, 96, w, 46, 12); ctx.fill();
+    roundRect(ctx, 640 - w / 2, 512, w, 46, 12); ctx.fill();
     ctx.strokeStyle = 'rgba(232,224,208,0.45)'; ctx.lineWidth = 1.6;
-    roundRect(ctx, 640 - w / 2, 96, w, 46, 12); ctx.stroke();
+    roundRect(ctx, 640 - w / 2, 512, w, 46, 12); ctx.stroke();
     ctx.fillStyle = PAL.bone;
     ctx.textAlign = 'center';
-    ctx.fillText(state.toast, 640, 126);
+    ctx.fillText(state.toast, 640, 542);
   }
   const prompt = state.mode === 'play' && !state.dialogue ? nearestInteractable() : null;
   if (prompt) drawPrompt(ctx, prompt.label);
@@ -613,16 +613,22 @@ function drawEdgeMarkers(objective) {
     .sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y))
     .slice(0, 3);
   for (const lm of near) marks.push({ x: lm.x, y: lm.y, name: lm.name, color: 'rgba(232,224,208,0.85)' });
+  const placed = [];
   for (const m of marks) {
     const [sx, sy] = screen(m.x, m.y);
     if (sx > 70 && sx < VIEW_W - 70 && sy > 110 && sy < VIEW_H - 90) continue;
-    const cx = clamp(sx, 96, VIEW_W - 96);
-    const cy = clamp(sy, 150, VIEW_H - 120);
+    ctx.font = `700 ${m.main ? 17 : 14.5}px Georgia, serif`;
+    const labelW = ctx.measureText(`${m.name} 999m`).width + 40;
+    const cx = clamp(sx, labelW / 2 + 14, VIEW_W - labelW / 2 - 14);
+    let cy = clamp(sy, 150, VIEW_H - 120);
+    if (cy < 272 && (cx < 480 || cx > 1000)) cy = 272; // keep clear of tracker + minimap
+    for (const q of placed) if (Math.abs(q[0] - cx) < 230 && Math.abs(q[1] - cy) < 42) cy = q[1] + 44;
+    cy = clamp(cy, 150, VIEW_H - 110);
+    placed.push([cx, cy]);
     const ang = Math.atan2(sy - cy, sx - cx);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.fillStyle = 'rgba(12,14,18,0.78)';
-    ctx.font = `700 ${m.main ? 17 : 14.5}px Georgia, serif`;
     const label = `${m.name} ${Math.round(dist(p.x, p.y, m.x, m.y) / 10)}m`;
     const w = ctx.measureText(label).width + 40;
     roundRect(ctx, -w / 2, -17, w, 34, 10); ctx.fill();
@@ -664,23 +670,23 @@ function setupShot(name) {
     state.mode = 'map';
   } else if (name === 'boss') {
     const chapel = landmark('chapel');
-    p.x = chapel.x - 210; p.y = chapel.y + 330;
-    h.x = p.x - 190; h.y = p.y + 70; h.facing = 1;
+    p.x = chapel.x - 340; p.y = chapel.y + 440;
+    h.x = p.x - 200; h.y = p.y + 56; h.facing = 1;
     p.facing = 1; p.hp = 68; p.attackT = 0.2; p.moving = true; p.walkPhase = 1.4;
-    world.boss.x = chapel.x + 60; world.boss.y = chapel.y + 300;
+    world.boss.x = chapel.x + 190; world.boss.y = chapel.y + 430;
     world.boss.hp = 258; world.boss.state = 'chase'; world.boss.facing = -1;
     world.boss.moving = true; world.boss.walkPhase = 2.6;
     state.bossWoken = true; state.bellRung = true;
-    state.clock = 0.715; state.questStep = 5;
+    state.clock = 0.74; state.questStep = 5;
     state.shrinesLit = new Set(['shrine1', 'shrine2', 'shrine3']);
     state.discovered = new Set(LANDMARKS.map((l) => l.id));
     state.relics = 19; state.herbs = 8; state.kills = 17;
-    state.cam.x = chapel.x - 60; state.cam.y = chapel.y + 190;
+    state.cam.x = chapel.x - 60; state.cam.y = chapel.y + 240;
     toast('♜ THE WARDEN OF THE BELL AWAKENS', 99);
   } else if (name === 'village') {
     p.x = 990; p.y = 4380; p.facing = 1;
     h.x = 880; h.y = 4470; h.facing = 1;
-    state.clock = 0.86; state.questStep = 0;
+    state.clock = 0.82; state.questStep = 0;
     state.discovered = new Set(['village']);
     state.cam.x = 980; state.cam.y = 4360;
     const elder = world.npcs.find((n) => n.id === 'elder');

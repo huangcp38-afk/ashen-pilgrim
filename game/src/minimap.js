@@ -12,7 +12,7 @@ export function buildMapCanvas() {
   mapCanvas = document.createElement('canvas');
   mapCanvas.width = S; mapCanvas.height = S;
   const c = mapCanvas.getContext('2d');
-  const cell = 8;
+  const cell = 4;
   for (let y = 0; y < S; y += cell) {
     for (let x = 0; x < S; x += cell) {
       const b = biomeAt((x / S) * WORLD_W, (y / S) * WORLD_H);
@@ -95,7 +95,7 @@ export function drawFullMap(ctx, state, objective, time) {
   ctx.fillText('THE BORROWED ROAD', mx, my - 16);
   ctx.font = 'italic 16px Georgia, serif';
   ctx.fillStyle = PAL.boneDim;
-  ctx.fillText('one realm, seven roads, three shrines, one bell', mx + 330, my - 16);
+  ctx.fillText('seven roads · three shrines · one bell', mx + 372, my - 16);
 
   ctx.save();
   ctx.beginPath(); roundRect(ctx, mx, my, size, size, 10); ctx.clip();
@@ -120,8 +120,10 @@ export function drawFullMap(ctx, state, objective, time) {
     ctx.strokeStyle = 'rgba(10,12,16,0.8)'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(lx, ly, 5, 0, Math.PI * 2); ctx.stroke();
     ctx.font = '700 15.5px Georgia, serif';
-    ctx.textAlign = lm.x > WORLD_W * 0.78 ? 'right' : 'left';
-    const tx = lm.x > WORLD_W * 0.78 ? lx - 10 : lx + 10;
+    const labelSide = { shrine3: 'left', chapel: 'right', crossroads: 'right', pine: 'left', lake: 'right' }[lm.id];
+    const alignRight = labelSide ? labelSide === 'left' : lm.x > WORLD_W * 0.78;
+    ctx.textAlign = alignRight ? 'right' : 'left';
+    const tx = alignRight ? lx - 10 : lx + 10;
     ctx.fillStyle = 'rgba(10,12,16,0.75)';
     const label = `${lm.icon} ${lm.name}`;
     const w = ctx.measureText(label).width;
@@ -144,7 +146,7 @@ export function drawFullMap(ctx, state, objective, time) {
   ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = PAL.bone;
   ctx.font = '700 16px Georgia, serif';
-  ctx.fillText('YOU', px + 13, py + 6);
+  ctx.fillText('YOU', px + 13, py - 12);
 
   // Side panel: task + legend.
   const sx = mx + size + 36;

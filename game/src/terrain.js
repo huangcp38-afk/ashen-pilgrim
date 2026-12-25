@@ -4,7 +4,7 @@ import { BIOMES, WORLD_W, WORLD_H } from './config.js';
 import { biomeAt, ROADS, LAKE } from './world-gen.js';
 import { noise2, hash2, clamp } from './random.js';
 
-const CELL = 72;
+const CELL = 52;
 
 export function drawGround(ctx, cam, viewW, viewH, time) {
   const x0 = Math.max(0, Math.floor((cam.x - viewW / 2) / CELL) * CELL);
@@ -14,7 +14,7 @@ export function drawGround(ctx, cam, viewW, viewH, time) {
   for (let y = y0; y < y1; y += CELL) {
     for (let x = x0; x < x1; x += CELL) {
       const b = biomeAt(x + CELL / 2, y + CELL / 2);
-      if (b === 'water') { ctx.fillStyle = '#2e5a66'; }
+      if (b === 'water' || b === 'shore') { ctx.fillStyle = BIOMES.shore.b; }
       else {
         const tone = BIOMES[b];
         const n = noise2(x, y, 340, 31) + hash2(x / CELL, y / CELL, 5) * 0.22;
@@ -35,6 +35,10 @@ function toScreen(cam, viewW, viewH, x, y) {
 function drawLake(ctx, cam, viewW, viewH, time) {
   const [cx, cy] = toScreen(cam, viewW, viewH, LAKE.x, LAKE.y);
   if (cx < -LAKE.rx - 100 || cy < -LAKE.ry - 100 || cx > viewW + LAKE.rx + 100 || cy > viewH + LAKE.ry + 100) return;
+  ctx.fillStyle = '#b3a284'; // sand apron hides the cell edges
+  ctx.beginPath(); ctx.ellipse(cx, cy, LAKE.rx + 64, LAKE.ry + 52, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#a39172';
+  ctx.beginPath(); ctx.ellipse(cx, cy, LAKE.rx + 30, LAKE.ry + 26, 0, 0, Math.PI * 2); ctx.fill();
   const grad = ctx.createRadialGradient(cx, cy, 60, cx, cy, LAKE.rx);
   grad.addColorStop(0, '#3d7484'); grad.addColorStop(0.75, '#2e5a66'); grad.addColorStop(1, '#274e5c');
   ctx.fillStyle = grad;

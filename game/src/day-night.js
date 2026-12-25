@@ -7,7 +7,7 @@ import { clamp, lerp } from './random.js';
 export function skyAt(t) {
   const sun = Math.sin((t - 0.25) * Math.PI * 2); // -1 midnight .. 1 noon
   const day = clamp(sun * 1.6 + 0.35, 0, 1);
-  const dusk = clamp(1 - Math.abs(sun) * 3.2, 0, 1) * (sun > -0.25 ? 1 : 0.3);
+  const dusk = clamp(1 - Math.abs(sun) * 2.4, 0, 1) * (sun > -0.3 ? 1 : 0.3);
   return { sun, day, night: 1 - day, dusk };
 }
 
@@ -23,7 +23,7 @@ export function clockLabel(t) {
 export function drawSkyTint(ctx, t, time) {
   const sky = skyAt(t);
   if (sky.night > 0.02) {
-    ctx.fillStyle = `rgba(16,22,44,${sky.night * 0.52})`;
+    ctx.fillStyle = `rgba(16,22,44,${sky.night * 0.42})`;
     ctx.fillRect(0, 0, 1280, 720);
   }
   if (sky.dusk > 0.02) {
