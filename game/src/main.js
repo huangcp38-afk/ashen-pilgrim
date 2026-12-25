@@ -10,6 +10,10 @@ import { drawMinimap, drawFullMap } from './minimap.js';
 import { drawHud, drawPrompt, drawDialogue, drawTitle, drawHelp, drawEnding } from './hud.js';
 import { initAudio, toggleMute, sfx, bellToll } from './audio.js';
 import { skyAt, clockLabel, drawSkyTint, makeAsh, drawAsh, drawFogAndVignette, advanceClock } from './day-night.js';
+import { drawCloudShadows, drawBirdFlocks, drawChimneySmoke, drawBanner, drawFireflies, drawSunShafts } from './ambience.js';
+import { WEATHERS, makeWeather, updateWeather, drawWeather, drawCampfire,
+         rollFish, updateFishing, drawFishingLine, SHRINE_BLESSINGS,
+         nextLitShrine, LORE_PAGES, drawLorePage } from './systems.js';
 import { clamp, dist } from './random.js';
 
 const canvas = document.getElementById('game');
@@ -31,13 +35,15 @@ const state = {
   mode: 'title', // title | play | map | help | pause | ending
   time: 0, clock: 0.34, playSeconds: 0,
   player: { x: 950, y: 4520, vx: 0, vy: 0, hp: 100, maxHp: 100, stamina: 100,
+            maxStamina: 100, speedMul: 1,
             facing: 1, moving: false, walkPhase: 0, attackT: 0, attackCd: 0,
             hurtT: 0, mounted: false, stepT: 0 },
   horse: { x: 1060, y: 4560, vx: 0, vy: 0, facing: -1, moving: false, walkPhase: 0, called: false },
-  cam: { x: 950, y: 4450 },
+  cam: { x: 950, y: 4450 }, zoom: 1, zoomTarget: 1,
   questStep: 0, questDone: false, bellRung: false,
   shrinesLit: new Set(), discovered: new Set(['village']),
-  relics: 0, herbs: 0, kills: 0,
+  relics: 0, herbs: 0, kills: 0, fish: 0, meals: 0, pages: 0,
+  weather: makeWeather(), fishing: null, respawnAt: { x: 950, y: 4520 },
   dialogue: null, toast: null, toastT: 0,
   ash: makeAsh(), shake: 0, bossWoken: false,
 };
@@ -51,6 +57,8 @@ function save() {
       questStep: state.questStep, questDone: state.questDone, bellRung: state.bellRung,
       shrinesLit: [...state.shrinesLit], discovered: [...state.discovered],
       relics: state.relics, herbs: state.herbs, kills: state.kills,
+      fish: state.fish, meals: state.meals, pages: state.pages,
+      pagesTaken: world.lorePages.map((pg) => pg.taken), respawnAt: state.respawnAt,
       relicsTaken: world.relics.map((r) => r.taken), herbsTaken: world.herbs.map((h) => h.taken),
       x: state.player.x, y: state.player.y, hp: state.player.hp,
       bossDead: world.boss.dead, playSeconds: state.playSeconds, clock: state.clock,
@@ -65,6 +73,10 @@ function loadSave() {
     state.questStep = s.questStep; state.questDone = s.questDone; state.bellRung = s.bellRung;
     state.shrinesLit = new Set(s.shrinesLit); state.discovered = new Set(s.discovered);
     state.relics = s.relics; state.herbs = s.herbs; state.kills = s.kills;
+    state.fish = s.fish || 0; state.meals = s.meals || 0; state.pages = s.pages || 0;
+    (s.pagesTaken || []).forEach((t, i) => { if (world.lorePages[i]) world.lorePages[i].taken = t; });
+    if (s.respawnAt) state.respawnAt = s.respawnAt;
+    for (const id of state.shrinesLit) SHRINE_BLESSINGS[id]?.apply(state.player);
     s.relicsTaken.forEach((t, i) => { if (world.relics[i]) world.relics[i].taken = t; });
     s.herbsTaken.forEach((t, i) => { if (world.herbs[i]) world.herbs[i].taken = t; });
     state.player.x = s.x; state.player.y = s.y; state.player.hp = s.hp;
@@ -76,6 +88,7 @@ function loadSave() {
   } catch { return false; }
 }
 const hasSave = SHOT ? false : loadSave();
+state.campfiresRef = world.campfires; // for map markers
 
 function toast(text, seconds = 4.2) { state.toast = text; state.toastT = seconds; }
 
@@ -111,7 +124,13 @@ addEventListener('keydown', (e) => {
   if (k === 'e') interact();
   if (k === 'f') whistleHorse();
   if (k === 'j') attack();
+  if (k === 't') shrineFastTravel();
+  if (k === 'q') eatMeal();
 });
+addEventListener('wheel', (e) => {
+  if (state.mode !== 'play') return;
+  state.zoomTarget = clamp(state.zoomTarget * (e.deltaY > 0 ? 0.9 : 1.11), 0.62, 1.3);
+}, { passive: true });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 canvas.addEventListener('mousemove', (e) => {
   const r = canvas.getBoundingClientRect();
@@ -142,8 +161,8 @@ function attack() {
   p.attackCd = TUNING.attackCooldown;
   p.attackT = 0.32;
   sfx.swing();
-  const aimX = state.cam.x + (mouse.x - VIEW_W / 2);
-  const aimY = state.cam.y + (mouse.y - VIEW_H / 2);
+  const aimX = state.cam.x + (mouse.x - VIEW_W / 2) / state.zoom;
+  const aimY = state.cam.y + (mouse.y - VIEW_H / 2) / state.zoom;
   const aimAng = Math.atan2(aimY - p.y, aimX - p.x);
   p.facing = Math.cos(aimAng) >= 0 ? 1 : -1;
   const reach = p.mounted ? TUNING.attackRange + 34 : TUNING.attackRange;
@@ -213,6 +232,31 @@ function nearestInteractable() {
       label: state.shrinesLit.size >= 3 ? 'E — Ring the great bell' : `The bell is sealed (${state.shrinesLit.size}/3 shrines lit)`,
       run: () => ringBell() });
   }
+  for (const fire of world.campfires) {
+    const d = dist(p.x, p.y, fire.x, fire.y);
+    if (d < 120 && !p.mounted) {
+      options.push({ d, label: state.fish > 0
+        ? `E — Rest & cook at the campfire (${state.fish} fish)`
+        : 'E — Rest at the campfire (sets respawn)',
+        run: () => restAtCampfire(fire) });
+    }
+  }
+  if (!p.mounted && !state.fishing && biomeAt(p.x, p.y) === 'shore') {
+    options.push({ d: 40, label: 'E — Cast a line into the Lake of Mirrors', run: castLine });
+  }
+  if (state.fishing) {
+    options.push({ d: 0, label: state.fishing.phase === 'bite' ? 'E — STRIKE! Something bites!' : 'E — Reel in (wait for the splash…)',
+      run: reelLine });
+  }
+  for (const id of ['shrine1', 'shrine2', 'shrine3']) {
+    if (!state.shrinesLit.has(id)) continue;
+    const lm = landmark(id);
+    if (dist(p.x, p.y, lm.x, lm.y) < 150 && nextLitShrine(state.shrinesLit, id)) {
+      options.push({ d: dist(p.x, p.y, lm.x, lm.y) + 40,
+        label: `T — Shrine-road to ${landmark(nextLitShrine(state.shrinesLit, id)).name}`,
+        run: shrineFastTravel });
+    }
+  }
   const hd = dist(p.x, p.y, state.horse.x, state.horse.y);
   if (!p.mounted && hd < 118) options.push({ d: hd, label: 'E — Mount your horse', run: mountHorse });
   else if (p.mounted) options.push({ d: 0, label: 'E — Dismount', run: dismountHorse });
@@ -251,7 +295,10 @@ function nextDialogue() {
 function lightShrine(id) {
   state.shrinesLit.add(id);
   sfx.shrine();
-  toast(`♱ ${landmark(id).name} burns teal and gold. (${state.shrinesLit.size}/3)`, 5);
+  const blessing = SHRINE_BLESSINGS[id];
+  blessing.apply(state.player);
+  state.player.hp = state.player.maxHp;
+  toast(`♱ ${landmark(id).name} lit — ${blessing.name}: ${blessing.gift}. (${state.shrinesLit.size}/3)`, 5.6);
   const stepTarget = QUEST_STEPS[state.questStep]?.target;
   if (stepTarget === id) advanceQuest(); else save();
 }
@@ -276,6 +323,85 @@ function dismountHorse() {
   state.player.y = state.horse.y + 18;
 }
 
+// Campfire rest: full mend, cook every fish into a meal, sleep till dawn
+// if night is deep, and wake here next time the ash takes you.
+function restAtCampfire(fire) {
+  const p = state.player;
+  const cooked = state.fish;
+  state.meals += cooked;
+  state.fish = 0;
+  p.hp = p.maxHp;
+  p.stamina = p.maxStamina;
+  state.respawnAt = { x: fire.x + 60, y: fire.y + 40 };
+  const night = skyAt(state.clock).night;
+  if (night > 0.55) state.clock = 0.27; // sleep through to dawn
+  sfx.shrine();
+  toast(cooked > 0
+    ? `🔥 Rested. Cooked ${cooked} fish into meals (Q eats, +45 breath). Respawn set here.`
+    : '🔥 Rested by the fire. Breath mended, respawn set here. Catch fish at the lake to cook.', 5.4);
+  save();
+}
+
+function eatMeal() {
+  const p = state.player;
+  if (state.meals <= 0) { toast('No meals in your satchel — fish the lake, cook at a campfire.', 3.2); return; }
+  if (p.hp >= p.maxHp) { toast('Your breath is already full.', 2.4); return; }
+  state.meals--;
+  p.hp = Math.min(p.maxHp, p.hp + 45);
+  p.stamina = p.maxStamina;
+  sfx.pickup();
+  toast(`🍲 A warm meal. Breath +45 (${state.meals} meals left)`, 3);
+  save();
+}
+
+// Fishing: cast toward the lake centre, wait for the splash, strike fast.
+function castLine() {
+  const p = state.player;
+  const lake = landmark('lake');
+  const d = dist(p.x, p.y, lake.x, lake.y) || 1;
+  state.fishing = {
+    phase: 'cast', t: 0, biteAt: 1.6 + Math.random() * 3.4,
+    dx: ((lake.x - p.x) / d) * 190, dy: ((lake.y - p.y) / d) * 150,
+  };
+  p.facing = lake.x >= p.x ? 1 : -1;
+  sfx.swing();
+  toast('🎣 Line cast. Wait for the splash, then press E!', 3.4);
+}
+function reelLine() {
+  if (!state.fishing) return;
+  if (state.fishing.phase === 'bite') {
+    const fish = rollFish();
+    state.fish++;
+    state.fishing = null;
+    sfx.pickup();
+    toast(`🐟 Caught a ${fish.name}! Cook it at a campfire (fish: ${state.fish})`, 4);
+    save();
+  } else {
+    state.fishing = null;
+    toast('You reel in an empty line. Patience, pilgrim.', 2.6);
+  }
+}
+
+// Shrine-road: lit shrines are joined by teal light; T walks it instantly.
+function shrineFastTravel() {
+  const p = state.player;
+  const here = ['shrine1', 'shrine2', 'shrine3'].find((id) => {
+    const lm = landmark(id);
+    return state.shrinesLit.has(id) && dist(p.x, p.y, lm.x, lm.y) < 170;
+  });
+  if (!here) { toast('Stand at a lit shrine to walk the shrine-road (T).', 3.2); return; }
+  const destId = nextLitShrine(state.shrinesLit, here);
+  if (!destId) { toast('Light another shrine first — the road needs two flames.', 3.4); return; }
+  const dest = landmark(destId);
+  p.x = dest.x + 70; p.y = dest.y + 90;
+  state.horse.x = dest.x + 150; state.horse.y = dest.y + 130;
+  p.mounted = false;
+  state.cam.x = p.x; state.cam.y = p.y;
+  sfx.shrine();
+  toast(`♱ The shrine-road carries you to ${dest.name}.`, 4.2);
+  save();
+}
+
 // ---------- update ----------
 function moveActor(a, dx, dy, dt) {
   const nx = clamp(a.x + dx * dt, 90, WORLD_W - 90);
@@ -290,6 +416,15 @@ function update(dt) {
   if (state.mode !== 'play') return;
   state.playSeconds += dt;
   state.clock = advanceClock(state.clock, dt);
+  state.zoom += (state.zoomTarget - state.zoom) * Math.min(1, dt * 5);
+  updateWeather(state.weather, dt, (kind) => {
+    if (kind === 'storm') toast('🌩 AN ASH-STORM rolls over the realm — stamina drains, roads slow!', 5);
+    else if (kind === 'rain') toast('🌧 Cold rain sweeps the Borrowed Road.', 3.6);
+    else toast('☀ The sky clears. Ash falls soft again.', 3.2);
+  });
+  const fishEvent = updateFishing(state.fishing, dt);
+  if (fishEvent === 'bite') { sfx.pickup(); toast('🐟 Something bites — press E NOW!', 1.6); }
+  if (fishEvent === 'escaped') { state.fishing = null; toast('It slipped the hook… cast again.', 2.6); }
   const p = state.player, h = state.horse;
 
   // Player movement (or horse movement while mounted).
@@ -303,6 +438,8 @@ function update(dt) {
     : (sprinting ? TUNING.sprintSpeed : TUNING.walkSpeed);
   if (biomeAt(p.x, p.y) === 'snow' && !p.mounted) speed *= 0.82;
   if (biomeAt(p.x, p.y) === 'dune' && !p.mounted) speed *= 0.88;
+  speed *= p.speedMul * WEATHERS[state.weather.kind].speedMul;
+  if (state.fishing && (mx || my)) state.fishing = null; // walking reels in
   p.moving = !!(mx || my);
   if (p.moving) {
     const vx = (mx / len) * speed, vy = (my / len) * speed;
@@ -314,7 +451,9 @@ function update(dt) {
   }
   h.moving = p.mounted && p.moving;
   if (h.moving) h.walkPhase = p.walkPhase;
-  p.stamina = clamp(p.stamina + (sprinting ? -26 : 17) * dt, 0, 100);
+  p.stamina = clamp(p.stamina
+    + ((sprinting ? -26 : 17) - WEATHERS[state.weather.kind].staminaDrain) * dt,
+    0, p.maxStamina);
   p.attackCd = Math.max(0, p.attackCd - dt);
   p.attackT = Math.max(0, p.attackT - dt);
   p.hurtT = Math.max(0, p.hurtT - dt);
@@ -410,6 +549,14 @@ function update(dt) {
     }
   }
 
+  for (const page of world.lorePages) {
+    if (!page.taken && dist(p.x, p.y, page.x, page.y) < 56) {
+      page.taken = true; state.pages++; sfx.quest();
+      toast(`📜 ${LORE_PAGES[page.index]}  (${state.pages}/12)`, 6);
+      save();
+    }
+  }
+
   // Resting places mend wounds.
   const inn = landmark('crossroads');
   const nearShrine = ['shrine1', 'shrine2', 'shrine3'].some((id) => {
@@ -443,10 +590,11 @@ function respawn() {
   const p = state.player;
   p.hp = p.maxHp;
   p.mounted = false;
-  p.x = 950; p.y = 4520;
-  state.horse.x = 1060; state.horse.y = 4560;
+  state.fishing = null;
+  p.x = state.respawnAt.x; p.y = state.respawnAt.y;
+  state.horse.x = p.x + 110; state.horse.y = p.y + 40;
   state.cam.x = p.x; state.cam.y = p.y;
-  toast('The ash takes you, and Emberfall gives you back. Rise, pilgrim.', 5);
+  toast('The ash takes you, and your last campfire gives you back. Rise, pilgrim.', 5);
   save();
 }
 
@@ -454,7 +602,8 @@ function respawn() {
 const screen = (x, y) => [x - state.cam.x + VIEW_W / 2, y - state.cam.y + VIEW_H / 2];
 const onScreen = (x, y, m = 240) => {
   const [sx, sy] = screen(x, y);
-  return sx > -m && sy > -m && sx < VIEW_W + m && sy < VIEW_H + m;
+  const mm = m + (1 - state.zoom) * 900; // wider view when zoomed out
+  return sx > -mm && sy > -mm && sx < VIEW_W + mm && sy < VIEW_H + mm;
 };
 
 function render(dt) {
@@ -464,8 +613,13 @@ function render(dt) {
   const cam = { x: state.cam.x + shakeX, y: state.cam.y + shakeY };
   const night = skyAt(state.clock).night;
 
-  drawGround(ctx, cam, VIEW_W, VIEW_H, state.time);
-  drawGroundDecor(ctx, world, cam, VIEW_W, VIEW_H, state.time);
+  // World layer under camera zoom (mouse wheel); HUD stays fixed after.
+  ctx.save();
+  ctx.translate(VIEW_W / 2, VIEW_H / 2);
+  ctx.scale(state.zoom, state.zoom);
+  ctx.translate(-VIEW_W / 2, -VIEW_H / 2);
+  drawGround(ctx, cam, VIEW_W / state.zoom + 80, VIEW_H / state.zoom + 80, state.time);
+  drawGroundDecor(ctx, world, cam, VIEW_W / state.zoom + 80, VIEW_H / state.zoom + 80, state.time);
 
   // Pickups glow above the ground.
   for (const r of world.relics) {
@@ -517,7 +671,10 @@ function render(dt) {
   const entities = [];
   for (const t of world.trees) if (onScreen(t.x, t.y, 160)) entities.push({ y: t.y, draw: () => { const [x, y] = screen(t.x, t.y); drawTree(ctx, x, y, t, state.time); } });
   for (const r of world.rocks) if (onScreen(r.x, r.y, 120)) entities.push({ y: r.y, draw: () => { const [x, y] = screen(r.x, r.y); drawRock(ctx, x, y, r); } });
-  for (const house of world.houses) if (onScreen(house.x, house.y, 260)) entities.push({ y: house.y, draw: () => { const [x, y] = screen(house.x, house.y); drawHouse(ctx, x, y, house, night); } });
+  for (const house of world.houses) if (onScreen(house.x, house.y, 260)) entities.push({ y: house.y, draw: () => { const [x, y] = screen(house.x, house.y); drawHouse(ctx, x, y, house, night); drawChimneySmoke(ctx, x, y, house, state.time, 1); } });
+  for (const banner of world.banners) if (onScreen(banner.x, banner.y, 220)) entities.push({ y: banner.y, draw: () => { const [x, y] = screen(banner.x, banner.y); drawBanner(ctx, x, y, banner, state.time, 1); } });
+  for (const fire of world.campfires) if (onScreen(fire.x, fire.y, 260)) entities.push({ y: fire.y, draw: () => { const [x, y] = screen(fire.x, fire.y); drawCampfire(ctx, x, y, fire, state.time, 1); } });
+  for (const page of world.lorePages) if (!page.taken && onScreen(page.x, page.y, 120)) entities.push({ y: page.y, draw: () => { const [x, y] = screen(page.x, page.y); drawLorePage(ctx, x, y, page, state.time, 1); } });
   const chapel = landmark('chapel'), bell = landmark('bell');
   if (onScreen(chapel.x, chapel.y, 520)) entities.push({ y: chapel.y + 60, draw: () => { const [x, y] = screen(chapel.x, chapel.y + 90); drawChapel(ctx, x, y, state.time, night); } });
   if (onScreen(bell.x, bell.y, 520)) entities.push({ y: bell.y + 40, draw: () => { const [x, y] = screen(bell.x, bell.y + 60); drawBellTower(ctx, x, y, state.time, night); } });
@@ -546,7 +703,7 @@ function render(dt) {
   for (const lm of LANDMARKS) {
     if (!onScreen(lm.x, lm.y, 60)) continue;
     const [sx, sy] = screen(lm.x, lm.y - (labelHeights[lm.kind] || 120));
-    if (sy < 96) continue;
+    if (sy < 96 || sy > VIEW_H - 30) continue;
     drawLabel(ctx, clamp(sx, 130, VIEW_W - 130), sy, `${lm.icon} ${lm.name}`,
       { color: objective && objective.target === lm.id ? PAL.tealBright : PAL.bone, size: 20 });
   }
@@ -560,15 +717,28 @@ function render(dt) {
     drawLabel(ctx, sx, sy, '♜ Warden of the Bell', { size: 21, color: PAL.bloodBright });
   }
 
+  if (state.fishing) {
+    const [px, py] = screen(p.x, p.y);
+    drawFishingLine(ctx, px, py, state.fishing, state.time, 1);
+  }
+  ctx.restore(); // end camera-zoom world layer
+
+  const sky = skyAt(state.clock);
+  drawCloudShadows(ctx, cam, state.zoom, state.time);
   drawSkyTint(ctx, state.clock, state.time);
+  drawSunShafts(ctx, state.clock, sky.dusk);
+  drawBirdFlocks(ctx, cam, state.zoom, state.time, night);
+  drawFireflies(ctx, cam, state.zoom, state.time, sky.dusk, night);
   drawAsh(ctx, state.ash, dt, state.time, night);
+  drawWeather(ctx, state.weather, state.time, dt);
   drawFogAndVignette(ctx, state.time, night);
 
   if (state.mode === 'title') { drawTitle(ctx, state.time, hasSave); return; }
 
   const biome = biomeAt(p.x, p.y);
   const place = LANDMARKS.find((l) => dist(p.x, p.y, l.x, l.y) < 560);
-  drawHud(ctx, state, objective, place ? place.name : (BIOMES[biome]?.name || 'The Borrowed Road'), clockLabel(state.clock));
+  drawHud(ctx, state, objective, place ? place.name : (BIOMES[biome]?.name || 'The Borrowed Road'),
+    `${clockLabel(state.clock)} · ${WEATHERS[state.weather.kind].label}`);
   drawMinimap(ctx, state, objective, state.time);
   drawEdgeMarkers(objective);
 
@@ -576,12 +746,12 @@ function render(dt) {
     ctx.font = '700 21px Georgia, serif';
     const w = ctx.measureText(state.toast).width + 48;
     ctx.fillStyle = 'rgba(12,14,18,0.88)';
-    roundRect(ctx, 640 - w / 2, 512, w, 46, 12); ctx.fill();
+    roundRect(ctx, 640 - w / 2, 498, w, 46, 12); ctx.fill();
     ctx.strokeStyle = 'rgba(232,224,208,0.45)'; ctx.lineWidth = 1.6;
-    roundRect(ctx, 640 - w / 2, 512, w, 46, 12); ctx.stroke();
+    roundRect(ctx, 640 - w / 2, 498, w, 46, 12); ctx.stroke();
     ctx.fillStyle = PAL.bone;
     ctx.textAlign = 'center';
-    ctx.fillText(state.toast, 640, 542);
+    ctx.fillText(state.toast, 640, 528);
   }
   const prompt = state.mode === 'play' && !state.dialogue ? nearestInteractable() : null;
   if (prompt) drawPrompt(ctx, prompt.label);
@@ -651,21 +821,28 @@ function setupShot(name) {
   const p = state.player, h = state.horse;
   state.mode = 'play';
   if (name === 'cover') {
-    p.x = 2280; p.y = 3220; h.x = p.x; h.y = p.y + 6;
+    // Dawn on the Borrowed Road: mounted pilgrim, inn town, lake, pinewood,
+    // banners and the teal route — the whole open world in one frame.
+    p.x = 2400; p.y = 3320; h.x = p.x; h.y = p.y + 6;
     p.mounted = true; p.facing = 1; h.facing = 1; p.moving = true; h.moving = true;
     p.walkPhase = 2.2; h.walkPhase = 2.2;
-    state.clock = 0.37; state.questStep = 1;
-    state.shrinesLit = new Set();
-    state.discovered = new Set(['village', 'crossroads', 'pine', 'lake']);
-    state.relics = 7; state.herbs = 3; state.kills = 4;
-    state.cam.x = p.x + 120; state.cam.y = p.y - 40;
-    toast('🐎 Riding the Borrowed Road — Shift to gallop', 99);
+    state.clock = 0.29; state.questStep = 4;
+    state.zoom = 0.66; state.zoomTarget = 0.66;
+    state.shrinesLit = new Set(['shrine1', 'shrine2', 'shrine3']);
+    for (const id of state.shrinesLit) SHRINE_BLESSINGS[id].apply(p);
+    p.hp = p.maxHp; p.stamina = p.maxStamina;
+    state.discovered = new Set(LANDMARKS.map((l) => l.id));
+    state.relics = 14; state.herbs = 5; state.kills = 11;
+    state.fish = 2; state.meals = 1; state.pages = 5;
+    state.cam.x = 2640; state.cam.y = 3160;
+    toast('♱ ASHEN PILGRIM — ride the Borrowed Road ♱', 99);
   } else if (name === 'map') {
     p.x = 2750; p.y = 2920; h.x = 2860; h.y = 2960;
     state.clock = 0.44; state.questStep = 4;
     state.shrinesLit = new Set(['shrine1', 'shrine2', 'shrine3']);
     state.discovered = new Set(LANDMARKS.map((l) => l.id));
     state.relics = 14; state.herbs = 6; state.kills = 11;
+    state.fish = 2; state.meals = 1; state.pages = 5;
     state.cam.x = p.x; state.cam.y = p.y;
     state.mode = 'map';
   } else if (name === 'boss') {
@@ -681,14 +858,18 @@ function setupShot(name) {
     state.shrinesLit = new Set(['shrine1', 'shrine2', 'shrine3']);
     state.discovered = new Set(LANDMARKS.map((l) => l.id));
     state.relics = 19; state.herbs = 8; state.kills = 17;
+    state.fish = 1; state.meals = 2; state.pages = 9;
+    state.zoom = 0.86; state.zoomTarget = 0.86;
     state.cam.x = chapel.x - 60; state.cam.y = chapel.y + 240;
     toast('♜ THE WARDEN OF THE BELL AWAKENS', 99);
   } else if (name === 'village') {
     p.x = 990; p.y = 4380; p.facing = 1;
     h.x = 880; h.y = 4470; h.facing = 1;
-    state.clock = 0.82; state.questStep = 0;
+    state.clock = 0.80; state.questStep = 0;
     state.discovered = new Set(['village']);
-    state.cam.x = 980; state.cam.y = 4360;
+    state.fish = 3; state.meals = 1; state.pages = 2;
+    state.zoom = 0.92; state.zoomTarget = 0.92;
+    state.cam.x = 1000; state.cam.y = 4340;
     const elder = world.npcs.find((n) => n.id === 'elder');
     elder.x = 1090; elder.y = 4372; elder.facing = -1;
     state.dialogue = { lines: dialogueFor('elder', state), index: 1, npcId: 'elder' };

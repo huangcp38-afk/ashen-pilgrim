@@ -131,6 +131,13 @@ export function drawFullMap(ctx, state, objective, time) {
     ctx.fillStyle = known ? PAL.bone : PAL.boneDim;
     ctx.fillText(label, tx, ly + 5);
   }
+  for (const fire of state.campfiresRef || []) {
+    const [fx, fy] = toMap(fire.x, fire.y, mx, my, size);
+    ctx.fillStyle = '#ff9a3c';
+    ctx.beginPath(); ctx.arc(fx, fy, 4.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffe9b0';
+    ctx.beginPath(); ctx.arc(fx, fy, 2, 0, Math.PI * 2); ctx.fill();
+  }
   if (objective) {
     const [ox, oy] = toMap(objective.x, objective.y, mx, my, size);
     pulseMarker(ctx, ox, oy, time, PAL.tealBright);
@@ -167,6 +174,7 @@ export function drawFullMap(ctx, state, objective, time) {
   const legend = [
     [PAL.bloodBright, 'You, the pilgrim'], ['#c9a86a', 'Your horse (F whistles)'],
     [PAL.tealBright, 'Route to your task'], [PAL.bone, 'Landmark — roads join them all'],
+    ['#ff9a3c', 'Campfire — rest, cook, respawn'],
   ];
   let ly2 = my + 250;
   ctx.font = '700 16px Georgia, serif';
@@ -184,7 +192,8 @@ export function drawFullMap(ctx, state, objective, time) {
   ctx.font = '700 16px Georgia, serif';
   ctx.fillText(`Shrines lit  ${state.shrinesLit.size} / 3`, sx + 18, ly2 + 16);
   ctx.fillText(`Teal relics  ${state.relics} / 26`, sx + 18, ly2 + 44);
-  ctx.fillText(`Roads discovered  ${state.discovered.size} / ${LANDMARKS.length}`, sx + 18, ly2 + 72);
+  ctx.fillText(`Lore pages  ${state.pages} / 12`, sx + 18, ly2 + 72);
+  ctx.fillText(`Roads discovered  ${state.discovered.size} / ${LANDMARKS.length}`, sx + 18, ly2 + 100);
   ctx.fillStyle = PAL.boneDim;
   ctx.font = 'italic 15px Georgia, serif';
   ctx.fillText('M / Tab / Esc — close map', sx + 18, my + size + 16);

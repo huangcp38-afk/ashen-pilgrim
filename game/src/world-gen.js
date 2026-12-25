@@ -169,5 +169,32 @@ export function generateWorld() {
     return { x, y, taken: false, bob: r() * 6.28 };
   });
 
-  return { trees, rocks, grass, flowers, ruins, cacti, houses, npcs, foes, boss, relics, herbs };
+  // Campfires at the realm's resting places: rest, cook, set your respawn.
+  const campfires = [
+    [1080, 4200], [2620, 3020], [1900, 2620], [2780, 4050], [4380, 4320],
+    [2320, 1350], [4080, 2180], [3120, 4620], [1250, 1120],
+  ].map(([x, y], i) => ({ x, y, phase: i * 1.37 }));
+
+  // Pilgrim banners flank the roads into every landmark.
+  const banners = [];
+  for (const lm of LANDMARKS) {
+    for (const side of [-1, 1]) {
+      banners.push({ x: lm.x + side * 150, y: lm.y + 120, phase: rng() * 6.28,
+                     color: side < 0 ? '#a52a3a' : '#4a9d8e' });
+    }
+  }
+  for (const road of ROADS) {
+    for (let i = 1; i < road.length; i++) {
+      banners.push({ x: road[i][0] + 90, y: road[i][1] + 70, phase: rng() * 6.28, color: '#a52a3a' });
+    }
+  }
+
+  // Twelve lore pages hidden off the beaten road.
+  const lorePages = [
+    [760, 3720], [1680, 2050], [2380, 2980], [3520, 2980], [4780, 3420], [5020, 4520],
+    [1980, 760], [3220, 620], [4920, 820], [620, 1320], [2620, 5020], [4180, 2620],
+  ].map(([x, y], i) => ({ x, y, index: i, taken: false, phase: i * 0.9 }));
+
+  return { trees, rocks, grass, flowers, ruins, cacti, houses, npcs, foes, boss,
+           relics, herbs, campfires, banners, lorePages };
 }

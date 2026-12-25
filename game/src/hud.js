@@ -21,23 +21,28 @@ function bar(ctx, x, y, w, h, frac, color, label) {
 export function drawHud(ctx, state, objective, biomeName, clockLabel) {
   const p = state.player;
   // Bottom-left vitals + satchel.
-  bar(ctx, 26, 648, 252, 20, p.hp / p.maxHp, PAL.bloodBright, `BREATH  ${Math.ceil(p.hp)} / ${p.maxHp}`);
-  bar(ctx, 26, 680, 252, 15, p.stamina / 100, PAL.teal, 'STAMINA');
+  bar(ctx, 26, 616, 252, 20, p.hp / p.maxHp, PAL.bloodBright, `BREATH  ${Math.ceil(p.hp)} / ${p.maxHp}`);
+  bar(ctx, 26, 648, 252, 15, p.stamina / p.maxStamina, PAL.teal, 'STAMINA');
+  if (!state.dialogue) {
   ctx.fillStyle = PAL.panel;
-  roundRect(ctx, 292, 640, 252, 58, 10); ctx.fill();
+  roundRect(ctx, 292, 606, 348, 92, 10); ctx.fill();
   ctx.strokeStyle = 'rgba(232,224,208,0.3)'; ctx.lineWidth = 1.5;
-  roundRect(ctx, 292, 640, 252, 58, 10); ctx.stroke();
+  roundRect(ctx, 292, 606, 348, 92, 10); ctx.stroke();
   ctx.textAlign = 'left';
   ctx.font = '700 16px Georgia, serif';
   ctx.fillStyle = PAL.tealBright;
-  ctx.fillText(`◆ relics ${state.relics}/26`, 308, 664);
+  ctx.fillText(`◆ relics ${state.relics}/26`, 308, 632);
   ctx.fillStyle = PAL.ember;
-  ctx.fillText(`♱ shrines ${state.shrinesLit.size}/3`, 308, 688);
+  ctx.fillText(`♱ shrines ${state.shrinesLit.size}/3`, 308, 658);
+  ctx.fillStyle = PAL.gold;
+  ctx.fillText(`📜 lore ${state.pages}/12`, 308, 684);
   ctx.fillStyle = PAL.bone;
-  ctx.fillText(p.mounted ? '🐎 riding — E dismount' : '🐎 horse — F whistle · E mount', 420, 664);
+  ctx.fillText(p.mounted ? '🐎 riding — E dismount' : '🐎 horse — F whistle · E mount', 420, 632);
   ctx.fillStyle = PAL.boneDim;
-  ctx.font = '14px Georgia, serif';
-  ctx.fillText(`herbs ${state.herbs} · foes felled ${state.kills}`, 420, 688);
+  ctx.font = '14.5px Georgia, serif';
+  ctx.fillText(`🐟 fish ${state.fish} · 🍲 meals ${state.meals} (Q eat)`, 420, 658);
+  ctx.fillText(`herbs ${state.herbs} · foes ${state.kills} · 🔥 rest & cook`, 420, 684);
+  }
 
   // Top-left quest tracker.
   ctx.fillStyle = PAL.panel;
@@ -83,12 +88,12 @@ export function drawPrompt(ctx, text) {
   ctx.font = '700 20px Georgia, serif';
   const w = ctx.measureText(text).width + 44;
   ctx.fillStyle = 'rgba(12,14,18,0.85)';
-  roundRect(ctx, 640 - w / 2, 584, w, 44, 12); ctx.fill();
+  roundRect(ctx, 640 - w / 2, 552, w, 44, 12); ctx.fill();
   ctx.strokeStyle = PAL.tealBright; ctx.lineWidth = 2;
-  roundRect(ctx, 640 - w / 2, 584, w, 44, 12); ctx.stroke();
+  roundRect(ctx, 640 - w / 2, 552, w, 44, 12); ctx.stroke();
   ctx.fillStyle = PAL.bone;
   ctx.textAlign = 'center';
-  ctx.fillText(text, 640, 613);
+  ctx.fillText(text, 640, 581);
 }
 
 export function drawDialogue(ctx, lines, index) {
@@ -144,7 +149,7 @@ export function drawTitle(ctx, time, hasSave) {
   ctx.fillStyle = PAL.boneDim;
   ctx.font = '17px Georgia, serif';
   ctx.fillText('WASD move · Shift sprint · mouse aim · click / J strike · E talk & mount · F whistle horse', 640, 548);
-  ctx.fillText('M realm map · H help · P pause · N mute', 640, 576);
+  ctx.fillText('M realm map · wheel zoom · T shrine-road · Q eat meal · H help · P pause · N mute', 640, 576);
   if (hasSave) {
     ctx.fillStyle = 'rgba(214,69,85,0.9)';
     ctx.fillText('Press R on this screen to start a new pilgrimage (erases save)', 640, 624);
@@ -166,8 +171,10 @@ export function drawHelp(ctx) {
     ['WASD / arrows', 'Walk the road (mouse aims your staff)'],
     ['Shift', 'Sprint / gallop — drains stamina'],
     ['Click / J', 'Strike with the teal-cross staff'],
-    ['E', 'Talk · light shrines · ring bell · mount horse'],
+    ['E', 'Talk · shrines · bell · mount · campfire · fish'],
     ['F', 'Whistle — your horse comes running'],
+    ['T / Q', 'Shrine-road fast travel / eat a cooked meal'],
+    ['Wheel', 'Camera zoom — survey the whole horizon'],
     ['M / Tab', 'Realm map with route to your task'],
     ['H', 'This handbook'], ['P / Esc', 'Pause'], ['N', 'Mute the wind and bells'],
   ];
@@ -180,11 +187,11 @@ export function drawHelp(ctx) {
     ctx.fillStyle = PAL.boneDim;
     ctx.font = '19px Georgia, serif';
     ctx.fillText(what, 560, y);
-    y += 38;
+    y += 34;
   }
   ctx.fillStyle = PAL.bone;
   ctx.font = 'italic 18px Georgia, serif';
-  wrapText(ctx, 'Rest near the Crossroads Inn hearth or a lit shrine to mend. Herbs heal. The Warden’s bell-hammer swings wide — strike, step away, strike again.', 386, y + 12, 508, 25);
+  wrapText(ctx, 'Rest and cook fish at campfires; eat meals with Q. Lit shrines grant blessings and join the shrine-road (T). Rain and ash-storms drain stamina. The Warden swings wide — strike, step away, strike again.', 386, y + 10, 508, 25);
 }
 
 export function drawEnding(ctx, state, time) {

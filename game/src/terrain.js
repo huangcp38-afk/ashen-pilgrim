@@ -1,6 +1,6 @@
 // terrain.js — ground painting: biome cells, the pilgrim roads, the lake,
 // border mountains and ground-level decor (grass, flowers, ruins, cacti).
-import { BIOMES, WORLD_W, WORLD_H } from './config.js';
+import { BIOMES, WORLD_W, WORLD_H, VIEW_W, VIEW_H } from './config.js';
 import { biomeAt, ROADS, LAKE } from './world-gen.js';
 import { noise2, hash2, clamp } from './random.js';
 
@@ -20,16 +20,19 @@ export function drawGround(ctx, cam, viewW, viewH, time) {
         const n = noise2(x, y, 340, 31) + hash2(x / CELL, y / CELL, 5) * 0.22;
         ctx.fillStyle = n > 0.62 ? tone.a : tone.b;
       }
-      ctx.fillRect(x - cam.x + viewW / 2, y - cam.y + viewH / 2, CELL + 1, CELL + 1);
+      ctx.fillRect(x - cam.x + VIEW_W / 2, y - cam.y + VIEW_H / 2, CELL + 1, CELL + 1);
     }
   }
+  drawRiver(ctx, cam, viewW, viewH, time);
   drawLake(ctx, cam, viewW, viewH, time);
   drawRoads(ctx, cam, viewW, viewH);
   drawBorderMountains(ctx, cam, viewW, viewH);
 }
 
 function toScreen(cam, viewW, viewH, x, y) {
-  return [x - cam.x + viewW / 2, y - cam.y + viewH / 2];
+  // viewW/viewH are the visible span (wider when zoomed out);
+  // the screen centre is always the fixed viewport centre.
+  return [x - cam.x + VIEW_W / 2, y - cam.y + VIEW_H / 2];
 }
 
 function drawLake(ctx, cam, viewW, viewH, time) {
@@ -55,6 +58,43 @@ function drawLake(ctx, cam, viewW, viewH, time) {
   }
   ctx.strokeStyle = 'rgba(232,224,208,0.5)'; ctx.lineWidth = 5;
   ctx.beginPath(); ctx.ellipse(cx, cy, LAKE.rx + 4, LAKE.ry + 4, 0, 0, Math.PI * 2); ctx.stroke();
+  // Shoreline foam breathes in and out along the sand.
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + hash2(i, 21, 4) * 0.14;
+    const breathe = 1 + Math.sin(time * 1.3 + i * 1.9) * 0.012;
+    const px = cx + Math.cos(a) * (LAKE.rx + 10) * breathe;
+    const py = cy + Math.sin(a) * (LAKE.ry + 8) * breathe;
+    ctx.strokeStyle = `rgba(240,248,250,${0.34 + 0.3 * Math.sin(time * 1.3 + i * 1.9)})`;
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.ellipse(px, py, 26, 8, a + Math.PI / 2, 0, Math.PI);
+    ctx.stroke();
+  }
+}
+
+// The Mirror River runs from the lake down through the teal marsh,
+// its current drawn as bright threads racing south.
+const RIVER = [[3350, 4240], [3260, 4520], [3120, 4780], [3180, 5120], [3060, 5480]];
+function drawRiver(ctx, cam, viewW, viewH, time) {
+  const pts = RIVER.map(([x, y]) => toScreen(cam, viewW, viewH, x, y));
+  if (pts.every(([x, y]) => x < -260 || y < -260 || x > viewW + 260 || y > viewH + 260)) return;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [w, color] of [[86, 'rgba(163,145,114,0.85)'], [64, '#2e5a66'], [46, '#35697a']]) {
+    ctx.strokeStyle = color; ctx.lineWidth = w;
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(190,230,235,0.55)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([26, 34]);
+  ctx.lineDashOffset = -time * 130;
+  for (const off of [-16, 14]) {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x + off, y); else ctx.lineTo(x + off, y); });
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
 }
 
 function drawRoads(ctx, cam, viewW, viewH) {
